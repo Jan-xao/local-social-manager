@@ -1,0 +1,114 @@
+{
+  "name": "local-social-manager",
+  "private": true,
+  "version": "0.5.0",
+  "type": "module",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test:electron": "npm run build:electron && node --test \"tests/*.test.mjs\"",
+    "test:web": "vitest run",
+    "bench": "npm run build:electron && node benchmarks/workflows.mjs",
+    "prove": "node verification/check.mjs",
+    "test": "npm run test:electron && npm run test:web",
+    "test:coverage:electron": "npm run build:electron && node --test --experimental-test-coverage --test-coverage-exclude=\"tests/**\" \"tests/*.test.mjs\"",
+    "test:coverage:web": "vitest run --coverage",
+    "test:coverage": "npm run test:coverage:electron && npm run test:coverage:web",
+    "check": "npm run typecheck && npm run lint && npm test && npm run build",
+    "preview": "vite preview",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "electron:dev": "concurrently -k -n vite,electron -c cyan,magenta \"vite\" \"wait-on tcp:5173 && npm run build:electron && VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
+    "electron:start": "npm run build && npm run build:electron && electron .",
+    "electron:build": "npm run build && npm run build:electron && electron-builder"
+  },
+  "dependencies": {
+    "@jsquash/avif": "^2.1.1",
+    "@jsquash/jpeg": "^1.6.0",
+    "@jsquash/webp": "^1.5.0",
+    "fflate": "^0.8.3",
+    "fontkit": "^2.0.4"
+  },
+  "devDependencies": {
+    "@base-ui/react": "^1.8.0",
+    "@eslint/js": "^9.39.5",
+    "@fontsource-variable/geist": "^5.3.0",
+    "@tailwindcss/vite": "^4.1.13",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/fontkit": "^2.0.9",
+    "@types/node": "^22.18.3",
+    "@types/react": "^19.1.12",
+    "@types/react-dom": "^19.1.9",
+    "@vitejs/plugin-react": "^5.0.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "concurrently": "^9.1.0",
+    "date-fns": "^4.4.0",
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8",
+    "eslint": "^9.39.4",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.26",
+    "globals": "^16.5.0",
+    "jsdom": "^31.0.1",
+    "lucide-react": "^0.468.0",
+    "react": "^19.1.1",
+    "react-day-picker": "^10.0.1",
+    "react-dom": "^19.1.1",
+    "shadcn": "^4.21.0",
+    "sonner": "^2.0.7",
+    "tailwind-merge": "^3.3.1",
+    "tailwindcss": "^4.1.13",
+    "tw-animate-css": "^1.3.8",
+    "typescript": "~5.9.2",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^7.1.5",
+    "vitest": "^5.1.2",
+    "wait-on": "^8.0.1"
+  },
+  "build": {
+    "appId": "com.local.social-manager",
+    "productName": "本地作品管理器",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist",
+      "dist-electron",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/@jsquash/**/*.wasm",
+      "node_modules/@jsquash/**/*.js"
+    ],
+    "mac": {
+      "icon": "build/icon.icns",
+      "category": "public.app-category.productivity",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": false,
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "target": [
+        "AppImage"
+      ]
+    }
+  }
+}
