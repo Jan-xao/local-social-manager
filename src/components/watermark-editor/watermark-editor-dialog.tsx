@@ -1,11 +1,22 @@
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react"
 import { toast } from "sonner"
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -112,6 +123,8 @@ export function WatermarkEditorDialog({
   const [hudAngle, setHudAngle] = useState<number | null>(null)
   const [canvasReady, setCanvasReady] = useState(false)
   const [showGrid, setShowGrid] = useState(true)
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
+  const initialSnapshotRef = useRef<string | null>(null)
 
   const updateGuides = useCallback((next: EditorGuides) => {
     const prev = guidesRef.current
@@ -677,8 +690,35 @@ export function WatermarkEditorDialog({
     watermarkImages: editorImages.watermarkImagesRef.current,
   })
 
+  useEffect(() => {
+    setDiscardConfirmOpen(false)
+    if (!open) {
+      initialSnapshotRef.current = null
+      return
+    }
+    // 等待内部状态与 settings 同步稳定后再记录初始快照，避免刚打开未操作时误判为有改动
+    const timer = window.setTimeout(() => {
+      initialSnapshotRef.current = JSON.stringify(draftRef.current)
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [open])
+
+  function handleDialogOpenChange(nextOpen: boolean) {
+    if (nextOpen) {
+      onOpenChange(true)
+      return
+    }
+    const hasUnsaved =
+      initialSnapshotRef.current !== null && JSON.stringify(draftRef.current) !== initialSnapshotRef.current
+    if (hasUnsaved) {
+      setDiscardConfirmOpen(true)
+      return
+    }
+    onOpenChange(false)
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         className="flex max-h-[calc(100vh-2rem)] flex-col gap-4 sm:max-w-[1200px]"
         style={{ height: EDITOR_DIALOG_HEIGHT }}
@@ -785,13 +825,36 @@ export function WatermarkEditorDialog({
             {!canSave && saveBlockReason ? (
               <p className="mr-auto text-xs text-destructive">{saveBlockReason}</p>
             ) : null}
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" onClick={() => handleDialogOpenChange(false)}>
               取消
             </Button>
             <Button type="button" disabled={!canSave} onClick={handleSave}>
               开始导出
             </Button>
           </DialogFooter>
+
+          <AlertDialog open={discardConfirmOpen} onOpenChange={setDiscardConfirmOpen}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle>
+                <AlertDialogDescription>
+                  当前水印配置和画布调整尚未导出，关闭后本次修改将丢失。
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>继续编辑</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  onClick={() => {
+                    setDiscardConfirmOpen(false)
+                    onOpenChange(false)
+                  }}
+                >
+                  放弃并关闭
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </TooltipProvider>
       </DialogContent>
     </Dialog>
