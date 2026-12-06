@@ -63,6 +63,7 @@ export function WorkDetailDialog({ work, open, onOpenChange, onSaveDraft }: Work
   const [mediaPreviewOpen, setMediaPreviewOpen] = useState(false)
   const [phonePreviewOpen, setPhonePreviewOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [phoneColumn, setPhoneColumn] = useState(0)
   const [phoneWide, setPhoneWide] = useState(false)
@@ -148,7 +149,24 @@ export function WorkDetailDialog({ work, open, onOpenChange, onSaveDraft }: Work
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [draftMedia.length, mediaPreviewOpen, phonePreviewOpen, open, selectAdjacent])
 
+  useEffect(() => {
+    setDiscardConfirmOpen(false)
+  }, [open])
+
   if (!work) return null
+
+  function handleDialogOpenChange(nextOpen: boolean) {
+    if (nextOpen) {
+      onOpenChange(true)
+      return
+    }
+    if (saving) return
+    if (hasChanges) {
+      setDiscardConfirmOpen(true)
+      return
+    }
+    onOpenChange(false)
+  }
 
   async function confirmSave() {
     if (!work) return
@@ -157,6 +175,7 @@ export function WorkDetailDialog({ work, open, onOpenChange, onSaveDraft }: Work
       const textUpdates = primaryText && editorText !== primaryText.text ? [{ item: primaryText, text: editorText }] : []
       await onSaveDraft(work, dateKey, title.trim(), draftMedia.map((entry) => entry.source), textUpdates, editorText)
       setConfirmOpen(false)
+      setDiscardConfirmOpen(false)
       onOpenChange(false)
     } finally {
       setSaving(false)
@@ -164,7 +183,7 @@ export function WorkDetailDialog({ work, open, onOpenChange, onSaveDraft }: Work
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         showCloseButton
         className="h-[min(94dvh,920px)] w-[calc(100vw-2rem)] max-w-[1440px] gap-0 overflow-hidden rounded-2xl p-0 shadow-2xl sm:max-w-[min(1440px,calc(100vw-2rem))]"
@@ -325,6 +344,43 @@ export function WorkDetailDialog({ work, open, onOpenChange, onSaveDraft }: Work
               <AlertDialogAction disabled={saving} onClick={(event) => { event.preventDefault(); void confirmSave() }}>
                 {saving ? "执行中…" : "确认保存"}
               </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={discardConfirmOpen} onOpenChange={setDiscardConfirmOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle>
+              <AlertDialogDescription>
+                当前对标题、文案或媒体的修改尚未保存，关闭后这些改动将丢失。
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="sm:justify-between">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={saving}
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => {
+                  setDiscardConfirmOpen(false)
+                  onOpenChange(false)
+                }}
+              >
+                不保存
+              </Button>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                <AlertDialogCancel disabled={saving}>继续编辑</AlertDialogCancel>
+                <AlertDialogAction
+                  disabled={titleInvalid || !dateKey || saving}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    void confirmSave()
+                  }}
+                >
+                  {saving ? "保存中…" : "保存并关闭"}
+                </AlertDialogAction>
+              </div>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
