@@ -167,8 +167,39 @@ const mimeTypes: Record<string, string> = {
 }
 
 /** 按扩展名推断 Content-Type，未知类型统一按二进制流处理 */
-function mimeTypeOf(filePath: string) {
+export function mimeTypeOf(filePath: string) {
   return mimeTypes[path.extname(filePath).toLowerCase()] ?? "application/octet-stream"
+}
+
+/**
+ * 为指定图片文件生成或命中缓存的压缩缩略图；
+ * 仅处理超过体积阈值的常规静态图，其余情况返回 null 由调用方直出原图。
+ */
+export async function getThumbnailForFile(
+  filePath: string,
+  requestedWidth: number,
+  sourceStat?: fs.Stats,
+): Promise<{ data: Buffer; contentType: string } | null> {
+  const validWidth = parseThumbnailWidth(String(requestedWidth))
+  if (!validWidth) return null
+
+  const ext = path.extname(filePath).toLowerCase()
+  if (!THUMBNAIL_SOURCE_EXTENSIONS.has(ext)) return null
+
+  const stat = sourceStat ?? (await fsp.stat(filePath))
+  if (!stat.isFile() || stat.size <= THUMBNAIL_MIN_SOURCE_BYTES) return null
+
+  const cacheKey = `${filePath}|${stat.mtimeMs}|${validWidth}`
+  const cached = thumbnailCache.get(cacheKey)
+  if (cached) {
+    return { data: cached.data, contentType: cached.contentType }
+  }
+
+  const generated = await runThumbnailInWorker(filePath, validWidth)
+  if (!generated) return null
+
+  thumbnailCache.set(cacheKey, generated)
+  return { data: generated.data, contentType: generated.contentType }
 }
 
 /** 把 Node 可读流包装成 fetch 的 Response 可直接消费的 Web 流 */
@@ -270,30 +301,14 @@ export function registerMediaProtocol(options?: MediaProtocolOptions) {
 
       // 网格/列表缩略图请求（?w=...）：按需通过 Worker 线程生成并缓存压缩缩略图
       const requestedWidth = parseThumbnailWidth(url.searchParams.get("w"))
-      const ext = path.extname(filePath).toLowerCase()
-      if (requestedWidth && stat.size > THUMBNAIL_MIN_SOURCE_BYTES && THUMBNAIL_SOURCE_EXTENSIONS.has(ext)) {
-        const cacheKey = `${filePath}|${stat.mtimeMs}|${requestedWidth}`
-        const cached = thumbnailCache.get(cacheKey)
-        if (cached) {
-          return new Response(new Uint8Array(cached.data), {
-            status: 200,
-            headers: {
-              "Content-Type": cached.contentType,
-              "Content-Length": String(cached.byteLength),
-              "Cache-Control": cacheControl,
-              ...securityHeaders,
-            },
-          })
-        }
-
-        const generated = await runThumbnailInWorker(filePath, requestedWidth)
+      if (requestedWidth) {
+        const generated = await getThumbnailForFile(filePath, requestedWidth, stat)
         if (generated) {
-          thumbnailCache.set(cacheKey, generated)
           return new Response(new Uint8Array(generated.data), {
             status: 200,
             headers: {
               "Content-Type": generated.contentType,
-              "Content-Length": String(generated.byteLength),
+              "Content-Length": String(generated.data.byteLength),
               "Cache-Control": cacheControl,
               ...securityHeaders,
             },
