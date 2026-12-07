@@ -344,6 +344,14 @@ export interface LibraryMigrationResult {
   dataDir: string
 }
 
+/** 本地 Chrome 侧边栏插件 Bridge 状态与配对信息 */
+export interface BridgeInfo {
+  running: boolean
+  url: string
+  port: number
+  token: string
+}
+
 export interface DesktopApi {
   /** 选择作品库根目录，返回真实绝对路径；用户取消返回 null */
   pickDirectory(): Promise<{ path: string; name: string } | null>
@@ -430,6 +438,10 @@ export interface DesktopApi {
     remember(payload: { path: string; name: string }): Promise<RecentDirectoryRecord[]>
     remove(id: string): Promise<RecentDirectoryRecord[]>
     getLastId(): Promise<string>
+  }
+  bridge?: {
+    getInfo(): Promise<BridgeInfo>
+    rotateToken(): Promise<BridgeInfo>
   }
 }
 

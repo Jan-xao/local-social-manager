@@ -136,6 +136,12 @@ const desktopApi = {
     getLastId: () => ipcRenderer.invoke("desktop:recent-last-id"),
   },
 
+  /** Chrome 侧边栏插件本地 Bridge 信息与配对令牌 */
+  bridge: {
+    getInfo: () => ipcRenderer.invoke("desktop:bridge-info"),
+    rotateToken: () => ipcRenderer.invoke("desktop:bridge-rotate-token"),
+  },
+
   /** 资产库：随作品库存放在 <库>/data/assets */
   assets: {
     list: (rootPath: string) => ipcRenderer.invoke("desktop:assets-list", rootPath),

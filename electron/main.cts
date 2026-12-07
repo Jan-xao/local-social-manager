@@ -31,10 +31,17 @@ import {
 } from "./library.cjs"
 import {
   disposeThumbnailWorkers,
+  getThumbnailForFile,
   registerAppProtocol,
   registerCustomSchemes,
   registerMediaProtocol,
 } from "./protocol.cjs"
+import {
+  createBridgeServer,
+  loadOrCreateBridgeToken,
+  rotateBridgeToken,
+  type BridgeServerHandle,
+} from "./bridge.cjs"
 import {
   deleteAsset,
   deleteAssets,
@@ -88,6 +95,16 @@ let mainWindow: BrowserWindow | null = null
 
 /** 作品库本地变更监听器 */
 const libraryWatcher = new LibraryWatcherManager()
+
+/** 当前激活的作品库根目录（供本地 Bridge 服务优先展示） */
+let currentActiveRootPath: string | null = null
+
+/** 仅本机可见的 Chrome 插件 Bridge 句柄 */
+let bridgeHandle: BridgeServerHandle | null = null
+
+function getBridgeConfigPath(): string {
+  return path.join(app.getPath("userData"), "bridge-config.json")
+}
 
 /** 进行中的打包 / PDF 导出取消控制器 */
 let activeZipAbort: AbortController | null = null
@@ -328,8 +345,12 @@ function registerIpcHandlers() {
   })
 
   // 扫描整个作品库（要求已通过目录选择器或历史记录授权）
-  ipcMain.handle("desktop:scan-library", (_event, rootPath: string) =>
-    scanLibrary(authorizedRoots.assertWithinAny(rootPath, "作品库路径", true)))
+  ipcMain.handle("desktop:scan-library", (_event, rootPath: string) => {
+    const safeRoot = authorizedRoots.assertWithinAny(rootPath, "作品库路径", true)
+    currentActiveRootPath = safeRoot
+    bridgeHandle?.invalidateCache(safeRoot)
+    return scanLibrary(safeRoot)
+  })
 
   // —— 目录结构（works / data）——
   // 检测当前库是新结构还是旧结构，渲染层据此展示「整理目录」入口
@@ -347,21 +368,24 @@ function registerIpcHandlers() {
     ))
 
   // 写入单个 TXT 文件（校验必须在已授权作品库内，且只允许写入 .txt）
-  ipcMain.handle("desktop:write-text-file", (_event, absolutePath: string, text: string) => {
+  ipcMain.handle("desktop:write-text-file", async (_event, absolutePath: string, text: string) => {
     const safePath = authorizedRoots.assertWithinAny(absolutePath, "待写入文件")
     if (path.extname(safePath).toLowerCase() !== ".txt") {
       throw new Error("仅允许写入 TXT 文案文件")
     }
-    return writeTextFile(safePath, String(text ?? ""))
+    const result = await writeTextFile(safePath, String(text ?? ""))
+    bridgeHandle?.invalidateCache()
+    return result
   })
 
   // 删除单个媒体文件（校验必须严格位于已授权作品库内部，且不是库级系统目录）
-  ipcMain.handle("desktop:delete-file", (_event, absolutePath: string) => {
+  ipcMain.handle("desktop:delete-file", async (_event, absolutePath: string) => {
     const safePath = authorizedRoots.assertWithinAny(absolutePath, "待删除文件")
     if (authorizedRoots.isProtectedInAny(safePath)) {
       throw new Error("禁止删除作品库根目录或系统目录")
     }
-    return deleteFile(safePath)
+    await deleteFile(safePath)
+    bridgeHandle?.invalidateCache()
   })
 
   // 保存从剪贴板粘贴的图片：写入临时目录并返回绝对路径（供画布图片元素使用）
@@ -384,12 +408,13 @@ function registerIpcHandlers() {
     return filePath
   })
   // 删除整个作品文件夹（禁止越界与误删库根/works/data 目录）
-  ipcMain.handle("desktop:delete-work-folder", (_event, absolutePath: string) => {
+  ipcMain.handle("desktop:delete-work-folder", async (_event, absolutePath: string) => {
     const safePath = authorizedRoots.assertWithinAny(absolutePath, "待删除作品目录")
     if (authorizedRoots.isProtectedInAny(safePath)) {
       throw new Error("禁止删除作品库根目录或系统目录")
     }
-    return deleteWorkFolder(safePath)
+    await deleteWorkFolder(safePath)
+    bridgeHandle?.invalidateCache()
   })
 
   /*
@@ -430,7 +455,7 @@ function registerIpcHandlers() {
   // 由草稿新建作品
   ipcMain.handle(
     "desktop:create-work",
-    (
+    async (
       _event,
       payload: { rootPath: string; dateKey: string; title: string; media: DraftMediaInput[]; text: string },
     ) => {
@@ -441,12 +466,14 @@ function registerIpcHandlers() {
             absolutePath: authorizedRoots.assertReadableMediaPath(item?.absolutePath, "待导入媒体文件"),
           }))
         : []
-      return createWork(safeRoot, payload.dateKey, payload.title, media, payload.text)
+      const saved = await createWork(safeRoot, payload.dateKey, payload.title, media, payload.text)
+      bridgeHandle?.invalidateCache(safeRoot)
+      return saved
     },
   )
 
   // 保存作品详情草稿
-  ipcMain.handle("desktop:save-work-draft", (_event, payload: SaveWorkDraftPayload) => {
+  ipcMain.handle("desktop:save-work-draft", async (_event, payload: SaveWorkDraftPayload) => {
     const safeRoot = authorizedRoots.assertWithinAny(payload?.rootPath, "作品库路径", true)
     const safeWorkAbs = authorizedRoots.assertWithinAny(payload?.workAbsPath, "作品目录")
     const media = Array.isArray(payload?.media)
@@ -455,12 +482,14 @@ function registerIpcHandlers() {
           absolutePath: authorizedRoots.assertReadableMediaPath(item?.absolutePath, "待导入媒体文件"),
         }))
       : []
-    return saveWorkDraft({
+    const saved = await saveWorkDraft({
       ...payload,
       rootPath: safeRoot,
       workAbsPath: safeWorkAbs,
       media,
     })
+    bridgeHandle?.invalidateCache(safeRoot)
+    return saved
   })
 
   // 原生选择器挑选要加入作品的图片/视频（取代浏览器 <input type="file">）
@@ -584,7 +613,9 @@ function registerIpcHandlers() {
   // —— 作品库目录变更监听 ——
   ipcMain.handle("desktop:watch-library", (event, rootPath: string) => {
     const safeRoot = authorizedRoots.assertWithinAny(rootPath, "作品库路径", true)
+    currentActiveRootPath = safeRoot
     libraryWatcher.watch(safeRoot, () => {
+      bridgeHandle?.invalidateCache(safeRoot)
       if (!event.sender.isDestroyed()) {
         event.sender.send("desktop:library-changed", safeRoot)
       }
@@ -698,10 +729,33 @@ function registerIpcHandlers() {
   })
   ipcMain.handle("desktop:recent-remember", (_event, payload: { path: string; name: string }) => {
     const authorized = authorizedRoots.assertWithinAny(payload?.path, "作品库路径", true)
+    currentActiveRootPath = authorized
     return rememberDirectory(authorized, payload.name)
   })
   ipcMain.handle("desktop:recent-remove", (_event, id: string) => removeRecentDirectory(id))
   ipcMain.handle("desktop:recent-last-id", () => getLastDirectoryId())
+
+  // —— Chrome 侧边栏插件本地 Bridge 配置与令牌管理 ——
+  ipcMain.handle("desktop:bridge-info", async () => {
+    const token = bridgeHandle?.getToken() ?? (await loadOrCreateBridgeToken(getBridgeConfigPath()))
+    return {
+      running: Boolean(bridgeHandle),
+      url: bridgeHandle?.url ?? "",
+      port: bridgeHandle?.port ?? 0,
+      token,
+    }
+  })
+
+  ipcMain.handle("desktop:bridge-rotate-token", async () => {
+    const nextToken = await rotateBridgeToken(getBridgeConfigPath())
+    bridgeHandle?.setToken(nextToken)
+    return {
+      running: Boolean(bridgeHandle),
+      url: bridgeHandle?.url ?? "",
+      port: bridgeHandle?.port ?? 0,
+      token: nextToken,
+    }
+  })
 }
 
 if (gotSingleInstanceLock) {
@@ -729,6 +783,41 @@ if (gotSingleInstanceLock) {
     registerAppProtocol(path.join(__dirname, "..", "dist"))
     registerMediaProtocol({ canReadFile: (filePath) => authorizedRoots.canReadMediaFile(filePath) })
     registerIpcHandlers()
+
+    // 初始化当前激活作品库并启动仅监听 127.0.0.1 的 Chrome 插件 Bridge
+    try {
+      const lastId = await getLastDirectoryId()
+      if (lastId && authorizedRoots.isWithinAny(lastId, true)) {
+        currentActiveRootPath = lastId
+      }
+      const bridgeToken = await loadOrCreateBridgeToken(getBridgeConfigPath())
+      bridgeHandle = await createBridgeServer({
+        token: bridgeToken,
+        appVersion: app.getVersion(),
+        getLibraries: async () => {
+          const records = await loadRecentDirectories()
+          authorizedRoots.authorizeMany(records.map((item) => item.path))
+          return records.map((item) => ({
+            id: item.id,
+            name: item.name,
+            path: item.path,
+            isActive: Boolean(
+              currentActiveRootPath && path.resolve(currentActiveRootPath) === path.resolve(item.path),
+            ),
+          }))
+        },
+        getActiveRootPath: () => currentActiveRootPath,
+        canReadRoot: (rootPath) => authorizedRoots.isWithinAny(rootPath, true),
+        scanWorks: (rootPath) => scanLibrary(authorizedRoots.assertWithinAny(rootPath, "作品库路径", true)),
+        canReadMediaFile: (filePath) => authorizedRoots.canReadMediaFile(filePath),
+        getThumbnail: (filePath, requestedWidth, sourceStat) =>
+          getThumbnailForFile(filePath, requestedWidth, sourceStat),
+      })
+      logInfo("bridge", "本地 Chrome 插件 Bridge 服务已启动", { url: bridgeHandle.url })
+    } catch (error) {
+      logWarn("bridge", "启动本地 Chrome 插件 Bridge 服务失败", error)
+    }
+
     createWindow()
 
     // macOS 点击 Dock 图标且没有窗口时重新创建
@@ -741,6 +830,7 @@ if (gotSingleInstanceLock) {
     activeZipAbort?.abort()
     activePdfAbort?.abort()
     libraryWatcher.unwatch()
+    void bridgeHandle?.close()
     void disposeThumbnailWorkers()
     for (const filePath of sessionPasteFiles) {
       fs.rmSync(filePath, { force: true })
