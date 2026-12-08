@@ -1,5 +1,25 @@
-import { Check, ChevronDown, FolderOpen, FolderTree, Loader2, Monitor, Moon, Plus, RefreshCw, Sun, Trash2 } from "lucide-react"
+import { useCallback, useState } from "react"
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  FolderTree,
+  Loader2,
+  Monitor,
+  Moon,
+  Plug,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Sun,
+  Trash2,
+} from "lucide-react"
+import { toast } from "sonner"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Separator } from "@/components/ui/separator"
@@ -7,6 +27,7 @@ import { useTheme } from "@/contexts/theme-context"
 import { useWorkspaceLibrary, useWorkspaceRecent, useWorkspaceTasks } from "@/contexts/workspace-context"
 import { abbreviatePath, pickFolderAvatarColor } from "@/lib/library-display"
 import { cn } from "@/lib/utils"
+import type { BridgeInfo } from "@/types/desktop"
 
 const THEME_META = {
   light: { label: "浅色主题（点击切换）", icon: Sun },
@@ -29,6 +50,52 @@ export function AppHeader() {
     typeof window !== "undefined" &&
     Boolean(window.desktop) &&
     /Mac|Darwin/i.test(navigator.platform || navigator.userAgent)
+
+  const bridgeApi = typeof window !== "undefined" ? window.desktop?.bridge : undefined
+  const [bridgePopoverOpen, setBridgePopoverOpen] = useState(false)
+  const [bridgeInfo, setBridgeInfo] = useState<BridgeInfo | null>(null)
+  const [bridgeLoading, setBridgeLoading] = useState(false)
+  const [tokenVisible, setTokenVisible] = useState(false)
+  const [tokenCopied, setTokenCopied] = useState(false)
+
+  const loadBridgeInfo = useCallback(async () => {
+    if (!bridgeApi) return
+    setBridgeLoading(true)
+    try {
+      const info = await bridgeApi.getInfo()
+      setBridgeInfo(info)
+    } catch {
+      toast.error("读取插件连接信息失败")
+    } finally {
+      setBridgeLoading(false)
+    }
+  }, [bridgeApi])
+
+  const handleCopyToken = useCallback(async () => {
+    if (!bridgeInfo?.token) return
+    try {
+      await navigator.clipboard.writeText(bridgeInfo.token)
+      setTokenCopied(true)
+      toast.success("配对令牌已复制到剪贴板")
+      setTimeout(() => setTokenCopied(false), 1800)
+    } catch {
+      toast.error("复制失败，请手动显示后复制")
+    }
+  }, [bridgeInfo?.token])
+
+  const handleRotateToken = useCallback(async () => {
+    if (!bridgeApi) return
+    setBridgeLoading(true)
+    try {
+      const next = await bridgeApi.rotateToken()
+      setBridgeInfo(next)
+      toast.success("配对令牌已重置，请同步更新 Chrome 插件配置")
+    } catch {
+      toast.error("重置配对令牌失败")
+    } finally {
+      setBridgeLoading(false)
+    }
+  }, [bridgeApi])
 
   return (
     <header
@@ -154,6 +221,110 @@ export function AppHeader() {
           <RefreshCw className={library.isScanning ? "animate-spin" : ""} />
           <span className="hidden sm:inline">重新扫描</span>
         </Button>
+        {bridgeApi ? (
+          <Popover
+            open={bridgePopoverOpen}
+            onOpenChange={(nextOpen) => {
+              setBridgePopoverOpen(nextOpen)
+              if (nextOpen) void loadBridgeInfo()
+            }}
+          >
+            <PopoverTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="icon"
+                  title="Chrome 侧边栏插件连接"
+                  aria-label="Chrome 侧边栏插件连接"
+                />
+              }
+            >
+              <Plug />
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-[340px] p-4" sideOffset={6}>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold">Chrome 插件连接</div>
+                    <div className="text-xs text-muted-foreground">在 ChatGPT 侧边栏直接挑作品做同款</div>
+                  </div>
+                  <Badge variant={bridgeInfo?.running ? "default" : "secondary"}>
+                    {bridgeInfo?.running ? "运行中" : "未启动"}
+                  </Badge>
+                </div>
+
+                <Separator />
+
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">本地服务地址</span>
+                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+                      {bridgeInfo?.url || "未监听"}
+                    </code>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">配对令牌（Token）</span>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => setTokenVisible((prev) => !prev)}
+                          title={tokenVisible ? "隐藏令牌" : "显示令牌"}
+                          aria-label={tokenVisible ? "隐藏令牌" : "显示令牌"}
+                        >
+                          {tokenVisible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => void handleCopyToken()}
+                          disabled={!bridgeInfo?.token || bridgeLoading}
+                          title="复制令牌"
+                          aria-label="复制令牌"
+                        >
+                          {tokenCopied ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => void handleRotateToken()}
+                          disabled={bridgeLoading}
+                          title="重置令牌"
+                          aria-label="重置令牌"
+                        >
+                          <RotateCcw className={cn("size-3.5", bridgeLoading && "animate-spin")} />
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="truncate rounded-md border bg-muted/50 px-2.5 py-1.5 font-mono text-[11px] select-all">
+                      {bridgeLoading && !bridgeInfo
+                        ? "正在读取..."
+                        : bridgeInfo?.token
+                          ? tokenVisible
+                            ? bridgeInfo.token
+                            : "•".repeat(24)
+                          : "暂无令牌"}
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div className="space-y-1 text-[11px] leading-relaxed text-muted-foreground">
+                  <div className="font-medium text-foreground">快速安装步骤</div>
+                  <div>1. 在 Chrome 打开 chrome://extensions 并开启「开发者模式」</div>
+                  <div>2. 点击「加载已解压的扩展程序」，选择项目内 chrome-extension 目录</div>
+                  <div>3. 在插件侧边栏填入上方地址与配对令牌即可连接</div>
+                </div>
+              </div>
+            </PopoverContent>
+          </Popover>
+        ) : null}
         <Button
           variant="outline"
           size="icon"
