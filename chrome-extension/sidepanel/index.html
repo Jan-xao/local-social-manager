@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>本地作品管理器 · ChatGPT 侧边栏</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- 顶部导航栏（对齐桌面端 AppHeader） -->
+      <header class="app-header">
+        <div class="header-top-row">
+          <div class="brand-wrap">
+            <h1 class="brand-title">本地作品管理器</h1>
+            <div class="brand-subtitle">
+              <span id="status-dot" class="status-dot offline" aria-hidden="true"></span>
+              <span id="status-text">未连接桌面端</span>
+            </div>
+          </div>
+          <div class="header-actions">
+            <button
+              id="refresh-btn"
+              class="btn btn-outline btn-icon"
+              type="button"
+              title="重新扫描作品库"
+              aria-label="重新扫描作品库"
+            >
+              <svg id="refresh-icon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+                <path d="M21 3v5h-5" />
+                <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+                <path d="M8 16H3v5" />
+              </svg>
+            </button>
+            <button
+              id="toggle-settings-btn"
+              class="btn btn-outline btn-icon"
+              type="button"
+              title="桌面端连接设置"
+              aria-label="桌面端连接设置"
+            >
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22v-5" />
+                <path d="M9 8V2" />
+                <path d="M15 8V2" />
+                <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+              </svg>
+            </button>
+            <button
+              id="theme-toggle-btn"
+              class="btn btn-outline btn-icon"
+              type="button"
+              title="跟随系统主题（点击切换）"
+              aria-label="跟随系统主题（点击切换）"
+            >
+              <svg id="theme-icon-sun" class="icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" /><path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" /><path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+              </svg>
+              <svg id="theme-icon-moon" class="icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+              <svg id="theme-icon-monitor" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="20" height="14" x="2" y="3" rx="2" />
+                <line x1="8" x2="16" y1="21" y2="21" />
+                <line x1="12" x2="12" y1="17" y2="21" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="header-search-row" class="header-search-row hidden">
+          <div class="input-group">
+            <span class="input-group-addon" aria-hidden="true">
+              <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+            </span>
+            <input id="search-input" class="input-group-field" type="text" placeholder="搜索作品标题、日期或正文..." aria-label="搜索作品" />
+            <button id="clear-search-btn" class="input-group-clear hidden" type="button" aria-label="清空搜索" title="清空搜索">
+              <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- 连接设置面板 -->
+      <section id="settings-panel" class="settings-panel hidden">
+        <div class="settings-header">
+          <div>
+            <h2 class="settings-title">Chrome 插件连接</h2>
+            <p class="settings-desc">从桌面端右上角插头图标复制配对令牌</p>
+          </div>
+          <button id="close-settings-btn" class="btn btn-ghost btn-xs" type="button">收起</button>
+        </div>
+
+        <label class="field">
+          <span class="field-label">本地服务地址</span>
+          <div class="input-row">
+            <input id="bridge-url-input" class="input" type="url" placeholder="http://127.0.0.1:17321" />
+            <button id="discover-btn" class="btn btn-outline btn-sm" type="button">自动探测</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span class="field-label">配对令牌（Token）</span>
+          <input id="bridge-token-input" class="input font-mono" type="password" placeholder="粘贴桌面端复制的令牌" />
+        </label>
+
+        <div class="settings-footer">
+          <button id="save-connect-btn" class="btn btn-default btn-sm" type="button">保存并连接</button>
+        </div>
+        <div id="settings-feedback" class="feedback hidden"></div>
+      </section>
+
+      <!-- 主内容区 -->
+      <main class="main-area scrollbar-subtle">
+        <!-- 未连接空状态 -->
+        <section id="disconnected-view" class="card empty-card hidden">
+          <div class="empty-icon-wrap" aria-hidden="true">
+            <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22v-5" />
+              <path d="M9 8V2" />
+              <path d="M15 8V2" />
+              <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+            </svg>
+          </div>
+          <div class="empty-title">尚未连接到桌面端</div>
+          <p class="empty-desc">
+            请先启动桌面端「本地作品管理器」，点击右上角插头图标复制配对令牌并在此配置。
+          </p>
+          <button id="open-settings-cta" class="btn btn-default" type="button">配置连接</button>
+        </section>
+
+        <!-- 浏览视图：类型筛选 + 作品网格 -->
+        <section id="browse-view" class="browse-view hidden">
+          <div class="toolbar-subrow">
+            <div class="button-group" role="tablist" aria-label="作品类型筛选">
+              <button class="seg-btn active" type="button" data-type="all">全部</button>
+              <button class="seg-btn" type="button" data-type="image">图文</button>
+              <button class="seg-btn" type="button" data-type="video">视频</button>
+            </div>
+            <div id="works-meta" class="works-meta tabular-nums"></div>
+          </div>
+
+          <div id="works-grid" class="works-grid"></div>
+          <div id="works-empty" class="empty-inline hidden">没有找到匹配的作品，可尝试更换关键词或刷新。</div>
+        </section>
+
+        <!-- 作品参考配置视图 -->
+        <section id="detail-view" class="detail-view hidden">
+          <div class="detail-header">
+            <button id="back-list-btn" class="btn btn-ghost btn-sm detail-back-btn" type="button">
+              <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m12 19-7-7 7-7" /><path d="M19 12H5" />
+              </svg>
+              <span>返回作品列表</span>
+            </button>
+            <div class="detail-title-wrap">
+              <h2 id="detail-title" class="detail-title"></h2>
+              <span id="detail-date" class="detail-date"></span>
+            </div>
+          </div>
+
+          <!-- 参考素材选择卡片 -->
+          <div class="card section-card">
+            <div class="section-head">
+              <span class="section-title">参考素材（最多选 10 个）</span>
+              <div class="section-actions">
+                <button id="select-all-images-btn" class="btn btn-ghost btn-xs" type="button">全选图片</button>
+                <button id="clear-files-btn" class="btn btn-ghost btn-xs" type="button">清空</button>
+              </div>
+            </div>
+            <div id="media-picker" class="media-picker"></div>
+            <div id="media-picker-hint" class="hint hidden"></div>
+          </div>
+
+          <!-- 创作形式与模板管理卡片 -->
+          <div class="card section-card">
+            <div class="section-head">
+              <span class="section-title">创作形式模板</span>
+              <div class="section-actions">
+                <button id="new-template-btn" class="btn btn-ghost btn-xs" type="button">
+                  <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" /><path d="M12 5v14" />
+                  </svg>
+                  新建
+                </button>
+                <button id="edit-template-btn" class="btn btn-ghost btn-xs" type="button">
+                  <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+                  </svg>
+                  编辑
+                </button>
+                <button id="delete-template-btn" class="btn btn-destructive btn-xs hidden" type="button">
+                  <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                  </svg>
+                  删除
+                </button>
+              </div>
+            </div>
+            <div class="select-wrapper">
+              <select id="template-select" class="select" aria-label="选择创作形式模板"></select>
+              <svg class="select-chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </div>
+            <div id="template-desc" class="hint"></div>
+
+            <!-- 自定义模板编辑子面板 -->
+            <div id="template-editor" class="template-editor hidden">
+              <div class="template-editor-title" id="template-editor-title">新建自定义模板</div>
+              <input id="tpl-name-input" class="input" type="text" placeholder="模板名称（如：小红书干货清单）" />
+              <input id="tpl-category-input" class="input" type="text" placeholder="分类标签（可选，如：图文创作）" />
+              <textarea
+                id="tpl-body-input"
+                class="textarea"
+                rows="5"
+                placeholder="支持占位符：{{title}}、{{date}}、{{originalText}}、{{topic}}、{{extraNotes}}、{{imageCount}}"
+              ></textarea>
+              <div class="template-editor-actions">
+                <button id="cancel-tpl-btn" class="btn btn-outline btn-sm" type="button">取消</button>
+                <button id="save-tpl-btn" class="btn btn-default btn-sm" type="button">保存模板</button>
+              </div>
+              <div id="tpl-editor-error" class="feedback error hidden"></div>
+            </div>
+          </div>
+
+          <!-- 本次二创输入卡片 -->
+          <div class="card section-card two-col-fields">
+            <label class="field">
+              <span class="field-label">本次新主题 / 目标对象（可选）</span>
+              <input id="topic-input" class="input" type="text" placeholder="例如：秋季极简咖啡馆探店、新款蓝牙耳机测评" />
+            </label>
+            <label class="field">
+              <span class="field-label">补充要求（可选）</span>
+              <input id="extra-input" class="input" type="text" placeholder="例如：语气更真诚口语化、突出性价比" />
+            </label>
+          </div>
+
+          <!-- 最终提示词卡片 -->
+          <div class="card section-card">
+            <div class="section-head">
+              <span class="section-title">最终提示词</span>
+              <button id="reset-prompt-btn" class="btn btn-ghost btn-xs hidden" type="button">
+                <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                </svg>
+                重置为模板生成
+              </button>
+            </div>
+            <textarea id="prompt-preview" class="textarea" rows="8"></textarea>
+          </div>
+        </section>
+      </main>
+
+      <!-- 底部固定操作栏 -->
+      <footer id="action-bar" class="action-bar hidden">
+        <label class="checkbox-row">
+          <input id="auto-send-checkbox" class="checkbox" type="checkbox" />
+          <span>上传完成后自动发送（默认仅填入输入框）</span>
+        </label>
+        <div class="action-buttons">
+          <button id="send-prompt-only-btn" class="btn btn-outline" type="button">仅填提示词</button>
+          <button id="apply-btn" class="btn btn-default" type="button">
+            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+            </svg>
+            <span>上传并填入 ChatGPT</span>
+          </button>
+        </div>
+        <div id="action-status" class="feedback hidden"></div>
+        <div id="open-chatgpt-wrap" class="hidden">
+          <button id="open-chatgpt-btn" class="btn btn-secondary btn-full" type="button">
+            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+            </svg>
+            <span>打开 ChatGPT 页面</span>
+          </button>
+        </div>
+      </footer>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
