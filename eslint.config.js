@@ -60,6 +60,25 @@ export default tseslint.config(
     },
   },
   {
+    files: ["chrome-extension/**/*.js"],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "module",
+      globals: {
+        ...globals.browser,
+        chrome: "readonly",
+      },
+    },
+    rules: {
+      "no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
+      ],
+      "no-empty": "error",
+    },
+  },
+  {
     files: ["tests/**/*.mjs", "vite.config.ts", "vitest.config.ts", "eslint.config.js"],
     extends: [js.configs.recommended],
     languageOptions: {
